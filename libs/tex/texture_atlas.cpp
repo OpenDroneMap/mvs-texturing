@@ -7,6 +7,7 @@
  * of the BSD 3-Clause license. See the LICENSE.txt file for details.
  */
 
+#include <algorithm>
 #include <set>
 #include <map>
 
@@ -44,16 +45,15 @@ void copy_into(typename mve::Image<T>::ConstPtr src, int x, int y,
     assert(x >= 0 && x + src->width() + 2 * border <= dest->width());
     assert(y >= 0 && y + src->height() + 2 * border <= dest->height());
 
-    for (int i = 0; i < src->width() + 2 * border; ++i) {
-        for(int j = 0; j < src->height() + 2 * border; j++) {
-            int sx = i - border;
-            int sy = j - border;
-
-            if (sx < 0 || sx >= src->width() || sy < 0 || sy >= src->height())
-                continue;
-
-            for (int c = 0; c < src->channels(); ++c) {
-                dest->at(x + i, y + j, c) = src->at(sx, sy, c);
+    const auto row_values = src->width() * src->channels();
+    for (int sy = 0; sy < src->height(); ++sy) {
+        const T* row = src->begin() + sy * row_values;
+        T* out = dest->begin() + ((y + border + sy) * dest->width() + x + border) * dest->channels();
+        if (src->channels() == dest->channels()) {
+            std::copy_n(row, row_values, out);
+        } else {
+            for (int sx = 0; sx < src->width(); ++sx) {
+                std::copy_n(row + sx * src->channels(), src->channels(), out + sx * dest->channels());
             }
         }
     }
