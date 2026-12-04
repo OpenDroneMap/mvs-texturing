@@ -7,7 +7,6 @@
  * of the BSD 3-Clause license. See the LICENSE.txt file for details.
  */
 
-#include <set>
 #include <map>
 
 #include <util/file_system.h>
@@ -77,7 +76,6 @@ float_to_raw_image (mve::FloatImage::ConstPtr image, float vmin, float vmax)
 }
 
 typedef std::vector<std::pair<int, int> > PixelVector;
-typedef std::set<std::pair<int, int> > PixelSet;
 
 bool
 TextureAtlas::insert(TexturePatch::ConstPtr texture_patch) {
@@ -151,27 +149,24 @@ TextureAtlas::apply_edge_padding(void) {
     gauss[6] = 1.0f; gauss[7] = 2.0f; gauss[8] = 1.0f;
     gauss /= 16.0f;
 
-    /* Calculate the set of invalid pixels at the border of texture patches. */
-    PixelSet invalid_border_pixels;
+    auto has_valid_neighbor = [&](int x, int y) {
+        for (int j = -1; j <= 1; ++j) {
+            for (int i = -1; i <= 1; ++i) {
+                int nx = x + i;
+                int ny = y + j;
+                if (0 <= nx && nx < width && 0 <= ny && ny < height &&
+                    validity_mask->at(nx, ny, 0) == 255)
+                    return true;
+            }
+        }
+        return false;
+    };
+
+    PixelVector invalid_border_pixels;
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
-            if (validity_mask->at(x, y, 0) == 255) continue;
-
-            /* Check the direct neighbourhood of all invalid pixels. */
-            for (int j = -1; j <= 1; ++j) {
-                for (int i = -1; i <= 1; ++i) {
-                    int nx = x + i;
-                    int ny = y + j;
-                    /* If the invalid pixel has a valid neighbour: */
-                    if (0 <= nx && nx < width &&
-                        0 <= ny && ny < height &&
-                        validity_mask->at(nx, ny, 0) == 255) {
-
-                        /* Add the pixel to the set of invalid border pixels. */
-                        invalid_border_pixels.insert(std::pair<int, int>(x, y));
-                    }
-                }
-            }
+            if (validity_mask->at(x, y, 0) != 255 && has_valid_neighbor(x, y))
+                invalid_border_pixels.emplace_back(x, y);
         }
     }
 
@@ -181,10 +176,9 @@ TextureAtlas::apply_edge_padding(void) {
     for (unsigned int n = 0; n <= padding; ++n) {
         PixelVector new_valid_pixels;
 
-        PixelSet::iterator it = invalid_border_pixels.begin();
-        for (;it != invalid_border_pixels.end(); it++) {
-            int x = it->first;
-            int y = it->second;
+        for (auto const &pixel : invalid_border_pixels) {
+            int x = pixel.first;
+            int y = pixel.second;
 
             bool now_valid = false;
             /* Calculate new pixel value. */
@@ -214,7 +208,7 @@ TextureAtlas::apply_edge_padding(void) {
             }
 
             if (now_valid) {
-                new_valid_pixels.push_back(*it);
+                new_valid_pixels.push_back(pixel);
             }
         }
 
@@ -241,7 +235,9 @@ TextureAtlas::apply_edge_padding(void) {
                          0 <= ny && ny < height &&
                          new_validity_mask->at(nx, ny, 0) == 0) {
 
-                         invalid_border_pixels.insert(std::pair<int, int>(nx, ny));
+                         // Queued pixels become valid only after the whole layer is colored.
+                         new_validity_mask->at(nx, ny, 0) = 1;
+                         invalid_border_pixels.emplace_back(nx, ny);
                     }
                 }
             }
